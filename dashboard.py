@@ -53,7 +53,7 @@ sys.dont_write_bytecode = True
 
 STATE = {"status": "starting", "updated": None, "next": None, "mode": "", "date": "",
          "scan_time": "", "top10": [], "both": [], "results_only": [], "volume_only": [],
-         "climbers": [], "fo": [], "fo_date": "", "checked_at": None, "data_from": None,
+         "climbers": [], "groww": [], "fo": [], "fo_date": "", "checked_at": None, "data_from": None,
          "log": [], "counts": {}}
 LOCK = threading.Lock()
 
@@ -155,6 +155,7 @@ def scan():
     v_top = [m["symbol"] for m in vol.get("top", [])]
     r_top = [m["symbol"] for m in res.get("top", [])]
     climbers = [slim(m, "CLIMBER") for m in vol.get("climbers", [])][:TOP_N]
+    groww = [slim(m, "GROWW") for m in vol.get("groww", [])][:TOP_N]
     with LOCK:
         STATE.update({
             "status": "ok", "updated": datetime.now().strftime("%d-%b %H:%M:%S"),
@@ -166,6 +167,7 @@ def scan():
             "results_only": [slim(r_all[s], "RESULTS") for s in r_top if s not in both][:TOP_N],
             "volume_only": [slim(v_all[s], "VOLUME") for s in v_top if s not in both][:TOP_N],
             "climbers": climbers,
+            "groww": groww,
             "fo": fo.get("top", [])[:TOP_N],
             "fo_date": fo.get("date") or "",
             "counts": {"volume": len(v_all), "results": len(r_all), "both": len(both),
@@ -277,6 +279,7 @@ HTML = """<!doctype html>
  tr:hover{background:#16202a}
  .A{color:#4ade80;font-weight:700}.B{color:#facc15;font-weight:700}.C{color:#9aa;font-weight:700}
  .CLIMBER{background:#2a2a1b;color:#d4c07a;padding:1px 6px;border-radius:4px;font-size:11px}
+ .GROWW{background:#2a1b2e;color:#d9a7f0;padding:1px 6px;border-radius:4px;font-size:11px}
  .LONGBUILDUP{background:#1b3a2a;color:#4ade80;padding:1px 6px;border-radius:4px;font-size:11px}
  .SHORTBUILDUP{background:#3a1b1b;color:#f87171;padding:1px 6px;border-radius:4px;font-size:11px}
  .SHORTCOVERING{background:#1e2f4a;color:#9fd3ff;padding:1px 6px;border-radius:4px;font-size:11px}
@@ -301,6 +304,12 @@ Always use the stop-loss. This is a research tool, not financial advice.</div>
 <div class="warn" style="margin-top:0">Lower confidence: these moved up steadily with NO volume spike and NO news
 trigger. Most won't reach the bigger targets - treat as a watch-list, not a strong signal.</div>
 <div id="climb"></div>
+<h2 id="h_groww"></h2>
+<div class="warn" style="margin-top:0">Reference list only, closer to what Groww's own "Volume shockers" page shows:
+just relative volume + price change + turnover, with none of the VWAP/grade/breakout checks the sections above use.
+Same price/liquidity safety floor as the rest of this scanner, so it won't include very thin/illiquid stocks - but
+it WILL include stocks the curated sections above intentionally leave out. Not a stronger signal than TOP 10.</div>
+<div id="groww"></div>
 <h2 id="h_fo"></h2>
 <div class="warn" style="margin-top:0">Experimental, and NOT more accurate than the sections above - it's a different
 signal (what F&amp;O traders are positioning for), not a prediction. Only NSE stocks with F&amp;O contracts appear here
@@ -362,7 +371,9 @@ fetch('/data.json').then(r=>r.json()).then(d=>{
  document.getElementById('vol').innerHTML=table(d.volume_only,bt);
  document.getElementById('h_climb').textContent='4. STEADY CLIMBERS ('+(d.climbers||[]).length+')';
  document.getElementById('climb').innerHTML=table(d.climbers||[],bt);
- document.getElementById('h_fo').textContent='5. F&O OPEN INTEREST ('+(d.fo||[]).length+') - stock futures, '+(d.fo_date||'-');
+ document.getElementById('h_groww').textContent='5. VOLUME SHOCKERS, Groww-style ('+(d.groww||[]).length+')';
+ document.getElementById('groww').innerHTML=table(d.groww||[],bt);
+ document.getElementById('h_fo').textContent='6. F&O OPEN INTEREST ('+(d.fo||[]).length+') - stock futures, '+(d.fo_date||'-');
  document.getElementById('fo').innerHTML=foTable(d.fo||[]);
  document.getElementById('log').textContent=d.log.slice().reverse().join('\\n');
 });

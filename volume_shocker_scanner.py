@@ -539,13 +539,53 @@ for r in snap:
 climbers.sort(key=lambda x: x["score"], reverse=True)
 climbers = climbers[:TOP_N]
 
-if not results and not climbers:
+# ---- VOLUME SHOCKERS (Groww-style) - a simple raw relative-volume list,
+# closer to what Groww/broker apps show on their own "Volume Shockers" /
+# "Top by volume" screens. It still only looks at stocks from `stats`
+# (so the same price/liquidity/circuit-band safety floor as the rest of
+# this scanner still applies), but drops the VWAP/grade/20-day-breakout/
+# max-change gating the curated TOP10 list uses - so it will surface
+# stocks the curated list leaves out on purpose. Reference/comparison
+# list only, not a stronger signal than the main picks.
+GROWW_MIN_RVOL = 2.0          # today's volume so far >= 2x the 20-day average FULL DAY volume
+GROWW_MIN_CHANGE = 2.0        # % vs previous close
+GROWW_MIN_TURNOVER_CR = 5.0
+groww_shockers = []
+for r in snap:
+    price, prev = r["price"], r["prev_close"]
+    if not prev or price <= 0:
+        continue
+    change = (price - prev) / prev * 100
+    if change < GROWW_MIN_CHANGE:
+        continue
+    rvol = r["volume"] / r["avg_vol"] if r["avg_vol"] else 0
+    if rvol < GROWW_MIN_RVOL:
+        continue
+    turnover = r["volume"] * (r["vwap"] or price) / 1e7
+    if turnover < GROWW_MIN_TURNOVER_CR:
+        continue
+    above_vwap = r["vwap"] is not None and price > r["vwap"]
+    dist_high = (r["day_high"] - price) / price * 100 if r["day_high"] else 0
+    breakout = price > r["high_20d"]
+    score = rvol * 10 + min(turnover / 20, 1) * 10 + min(change / 10, 1) * 5
+    row = dict(r)
+    row.update(change=change, gap=(r["open"] - prev) / prev * 100 if r["open"] else 0,
+               vol_pct=rvol * 100, rvol=round(rvol, 2), turnover_cr=turnover,
+               dist_high=dist_high, above_vwap=above_vwap, breakout_20d=breakout,
+               fails="Groww-style raw list: RVOL + change% + turnover only, no VWAP/grade filter",
+               grade="C", score=score, news="-", news_items=[])
+    groww_shockers.append(row)
+groww_shockers.sort(key=lambda x: x["score"], reverse=True)
+groww_shockers = groww_shockers[:TOP_N]
+
+if not results and not climbers and not groww_shockers:
     if os.getenv("SCANNER_JSON_OUT"):
         import json
         with open(os.environ["SCANNER_JSON_OUT"], "w") as fh:
             json.dump({"mode": MODE, "date": TEST_DATE, "scan_time": SCAN_TIME,
-                       "top": [], "all": [], "climbers": []}, fh)
-    print("No volume shockers or steady climbers found. Try a later SCAN_TIME or lower MIN_VOL_PCT_HARD.")
+                       "top": [], "all": [], "climbers": [], "groww": []}, fh)
+    print("No volume shockers, steady climbers, or Groww-style matches found. "
+          "Try a later SCAN_TIME or lower MIN_VOL_PCT_HARD.")
     sys.exit(0)
 
 # ============================================================
@@ -648,6 +688,17 @@ if climbers:
               f"price {m['price']:>9.2f} | chg {m['change']:+5.1f}% | "
               f"{m['dist_high']:4.1f}% off high | VWAP Y | {m['turnover_cr']:5.1f}cr")
 
+if groww_shockers:
+    print("\n" + "=" * 118)
+    print(f"VOLUME SHOCKERS (Groww-style) at {SCAN_TIME} on {TEST_DATE}  "
+          f"(RVOL>={GROWW_MIN_RVOL:g}, chg>={GROWW_MIN_CHANGE:g}%, turnover>={GROWW_MIN_TURNOVER_CR:g}cr - "
+          f"no VWAP/grade filter, {len(groww_shockers)} found)")
+    print("=" * 118)
+    for i, m in enumerate(groww_shockers, 1):
+        print(f"{i:>2}. {m['symbol']:<13} RVOL {m['rvol']:>5.1f}x | "
+              f"price {m['price']:>9.2f} | chg {m['change']:+5.1f}% | "
+              f"{m['turnover_cr']:6.1f}cr | VWAP {'Y' if m['above_vwap'] else 'N'}")
+
 print("\nTRADE PLAN (if you take it)")
 for m in top:
     e = m["price"]
@@ -711,4 +762,5 @@ if os.getenv("SCANNER_JSON_OUT"):
     import json
     with open(os.environ["SCANNER_JSON_OUT"], "w") as fh:
         json.dump({"mode": MODE, "date": TEST_DATE, "scan_time": SCAN_TIME,
-                   "top": top, "all": results, "climbers": climbers}, fh, default=str)
+                   "top": top, "all": results, "climbers": climbers,
+                   "groww": groww_shockers}, fh, default=str)

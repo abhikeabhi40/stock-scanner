@@ -40,7 +40,7 @@ state = dict(dashboard.STATE, targets=dashboard.TARGETS, stop_loss=dashboard.STO
 # the broker API hiccupped, etc.) but the previous run had real results for
 # it, keep showing the previous results for that section instead of wiping
 # it - a blank page is worse than slightly-stale data.
-LIST_KEYS = ("top10", "both", "results_only", "volume_only", "climbers", "fo")
+LIST_KEYS = ("top10", "both", "results_only", "volume_only", "climbers", "groww", "fo")
 kept = [k for k in LIST_KEYS if not state.get(k) and OLD.get(k)]
 if kept:
     for k in kept:
