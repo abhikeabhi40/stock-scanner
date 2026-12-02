@@ -395,8 +395,23 @@ else:
         if (d["h"] >= d["prev"] * (1 + CAND_MIN_CHANGE / 100)
                 and d["val"] / 1e7 >= CAND_MIN_TURNOVER_CR):
             cand.append(s)
-    print(f"Candidates that could qualify at {SCAN_TIME}: {len(cand)} "
-          f"(of {len(stats)}) - fetching intraday data...")
+    # Hard cap: on an unusually broad market day (lots of stocks moving),
+    # the candidate list itself can still run into the hundreds-plus even
+    # after the filter above. This loop fetches one stock at a time from a
+    # rate-limited broker API, so an uncapped list can blow through the job
+    # timeout - and since VOLUME runs first, that starves RESULTS and F&O of
+    # any time at all (seen directly: 1054 candidates cancelled at 30 min,
+    # only 751 done). Keep the highest-turnover candidates first so a cap
+    # drops the least liquid/least certain ones, not the most promising.
+    CAND_MAX_COUNT = 400
+    n_before_cap = len(cand)
+    if n_before_cap > CAND_MAX_COUNT:
+        cand.sort(key=lambda s: day.loc[s, "val"], reverse=True)
+        cand = cand[:CAND_MAX_COUNT]
+    print(f"Candidates that could qualify at {SCAN_TIME}: {n_before_cap} "
+          f"(of {len(stats)})"
+          + (f" - capped to top {CAND_MAX_COUNT} by turnover" if n_before_cap > CAND_MAX_COUNT else "")
+          + " - fetching intraday data...")
     def intraday(sym):
         for attempt in range(4):
             throttle()
