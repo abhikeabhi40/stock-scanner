@@ -97,6 +97,12 @@ TARGETS = [5.0, 10.0, 20.0]  # T1 / T2 / T3, % above entry
 STOP_LOSS = 3.0              # % below entry
 HOLD_DAYS = 3                # exit at the close of day 3 if no stop / target
 
+# Opening Range Breakout: has price already broken above its own first
+# 9:15-ORB_WINDOW_END high by scan time? Acting on a confirmed break of the
+# opening range is generally considered steadier than acting in the first
+# few minutes after the bell, when prices are often choppiest.
+ORB_WINDOW_END = "09:30"
+
 SAVE_RESULTS = False         # True = save shockers CSV + shocker_log.csv
 HISTORY_CAL_DAYS = 35        # enough for a 20-day average
 THREADS = 4
@@ -446,6 +452,10 @@ else:
         pv = sum((b[2] + b[3] + b[4]) / 3 * b[5] for b in early)
         extra = {}
         price = early[-1][4]
+        orb_bars = [b for b in bars if b[0] < hm(ORB_WINDOW_END)]
+        orb_high = max((b[2] for b in orb_bars), default=None)
+        extra["orb_high"] = orb_high
+        extra["orb_breakout"] = orb_high is not None and price > orb_high
         if after and price > 0:
             highs = [b[2] for b in after]
             lows = [b[3] for b in after]
@@ -668,6 +678,32 @@ if CHECK_NEWS:
 short.sort(key=lambda x: (x["grade"] == "A", x["score"]), reverse=True)
 top = short[:TOP_N]
 
+# ---- OPENING RANGE BREAKOUT (ORB), LIVE mode only - BACKTEST already
+# computed this for free from the intraday bars it fetches anyway. In LIVE
+# mode a dedicated small candle request is needed, so it's only done for
+# the shortlisted stocks (at most TOP_N*2), not the whole market - keeps
+# this bounded and avoids reintroducing the rate-limit/timeout problem.
+if MODE == "LIVE" and now.time() >= hm(ORB_WINDOW_END):
+    for m in short:
+        orb_high = None
+        try:
+            throttle()
+            rr = api.getCandleData({"exchange": "NSE", "symboltoken": tokens[m["symbol"]],
+                                    "interval": "FIVE_MINUTE",
+                                    "fromdate": f"{TEST_DATE} 09:15",
+                                    "todate": f"{TEST_DATE} {ORB_WINDOW_END}"})
+            if rr and rr.get("status"):
+                highs = [fnum(b[2]) for b in (rr.get("data") or [])]
+                orb_high = max(highs) if highs else None
+        except Exception:
+            pass
+        m["orb_high"] = orb_high
+        m["orb_breakout"] = orb_high is not None and m["price"] > orb_high
+elif MODE == "LIVE":
+    for m in short:
+        m["orb_high"] = None
+        m["orb_breakout"] = None   # opening range hasn't closed yet
+
 # ============================================================
 # OUTPUT
 # ============================================================
@@ -678,11 +714,13 @@ print(f"TOP {TOP_N} VOLUME SHOCKERS at {SCAN_TIME} on {TEST_DATE}  "
       f"({len(results)} shockers found, {n_a} grade A)")
 print("=" * 118)
 for i, m in enumerate(top, 1):
+    orb = m.get("orb_breakout")
+    orb_s = "Y" if orb else ("N" if orb is False else "-")
     print(f"{i:>2}. [{m['grade']}] {m['symbol']:<13} score {m['score']:>5.0f} | "
           f"price {m['price']:>9.2f} | chg {m['change']:+5.1f}% | gap {m['gap']:+5.1f}% | "
           f"VOL {m['vol_pct']:5.0f}% of avg day | {m['turnover_cr']:5.1f}cr | "
           f"VWAP {'Y' if m['above_vwap'] else 'N'} | 20DH {'Y' if m['breakout_20d'] else 'N'} | "
-          f"band {m['band']} | news {m['news']}")
+          f"ORB {orb_s} | band {m['band']} | news {m['news']}")
     if m["fails"]:
         print(f"         missed: {m['fails']}")
 
