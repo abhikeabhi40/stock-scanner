@@ -28,7 +28,9 @@
 <h1>Stock Scanner <span id="status" class="dim"></span></h1>
 <div class="meta" id="meta"></div>
 <div class="warn">Targets T1/T2/T3 are price levels, not predictions. Most picks stop between +3% and +8%.
-Always use the stop-loss. This is a research tool, not financial advice.</div>
+Always use the stop-loss. This is a research tool, not financial advice.
+ORB column: Y = price already broke above its own 9:15-9:30 opening-range high (generally steadier than acting
+right at the bell); "-" = opening range hasn't closed yet today, or wasn't computed for this stock.</div>
 <h2 id="h_top"></h2><div id="top"></div>
 <h2 id="h_both"></h2><div id="both"></div>
 <h2 id="h_res"></h2><div id="res"></div>
@@ -55,15 +57,17 @@ const pct=(v,d=1)=>v==null?'-':((v>0?'+':'')+v.toFixed(d)+'%');
 const cls=v=>v==null?'':(v>=0?'pos':'neg');
 function table(rows,backtest){
  if(!rows.length) return '<div class="dim">none</div>';
- let h='<table><tr><th>#</th><th class="l">Stock</th><th>Grade</th><th class="l">Source</th><th>Score</th><th>Price</th><th>Chg</th><th>Vol % of day</th><th>Turnover</th><th>VWAP</th><th class="l">News</th><th>Stop -'+STOP+'%</th>';
+ let h='<table><tr><th>#</th><th class="l">Stock</th><th>Grade</th><th class="l">Source</th><th>Score</th><th>Price</th><th>Chg</th><th>Vol % of day</th><th>Turnover</th><th>VWAP</th><th>ORB</th><th class="l">News</th><th>Stop -'+STOP+'%</th>';
  TG.forEach((t,i)=>h+='<th>T'+(i+1)+' +'+t+'%</th>');
  if(backtest) h+='<th>Max in '+HOLD+'d</th><th>Exit</th><th>T1</th><th>T2</th><th>T3</th><th>Stop hit</th>';
  h+='<th class="l">Missed</th></tr>';
  rows.forEach((m,i)=>{
+  const orb=m.orb_breakout===true?'<span class="yes">Y</span>':(m.orb_breakout===false?'<span class="no">N</span>':'<span class="dim">-</span>');
   h+='<tr><td>'+(i+1)+'</td><td class="l"><b>'+m.symbol+'</b>'+(m.results?'<div class="dim">'+m.results+'</div>':'')+'</td>'
    +'<td class="'+m.grade+'">'+m.grade+'</td><td class="l"><span class="'+m.source+'">'+m.source+'</span></td>'
    +'<td>'+Math.round(m.score)+'</td><td>'+m.price.toFixed(2)+'</td><td class="'+cls(m.change)+'">'+pct(m.change)+'</td>'
    +'<td>'+Math.round(m.vol_pct)+'%</td><td>'+m.turnover_cr.toFixed(1)+'cr</td><td>'+(m.above_vwap?'Y':'N')+'</td>'
+   +'<td>'+orb+'</td>'
    +'<td class="l">'+(m.news||'-')+'</td><td>'+m.plan.stop.toFixed(2)+'</td>';
   m.plan.targets.forEach(t=>h+='<td>'+t.toFixed(2)+'</td>');
   if(backtest){
