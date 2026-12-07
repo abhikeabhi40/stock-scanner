@@ -25,6 +25,7 @@ Read-only: places no orders. Login (LIVE only): angel_config.py (same folder).
 
 import io
 import os
+import random
 import sys
 import time
 import zipfile
@@ -114,10 +115,15 @@ nse.headers.update({
     "Referer": "https://www.nseindia.com/",
 })
 
-try:
-    nse.get("https://www.nseindia.com/", timeout=15)
-except Exception:
-    pass
+
+def nse_warmup():
+    try:
+        nse.get("https://www.nseindia.com/", timeout=15)
+    except Exception:
+        pass
+
+
+nse_warmup()
 
 
 def fetch_fo_bhav(d):
@@ -126,11 +132,14 @@ def fetch_fo_bhav(d):
         return None
     url = ("https://nsearchives.nseindia.com/content/fo/"
            f"BhavCopy_NSE_FO_0_0_0_{d:%Y%m%d}_F_0000.csv.zip")
-    for attempt in range(3):
+    for attempt in range(6):
         try:
             r = nse.get(url, timeout=30)
             if r.status_code == 404:
                 return None
+            if r.status_code in (401, 403):
+                nse_warmup()
+                raise RuntimeError(f"HTTP {r.status_code} (blocked, retrying)")
             r.raise_for_status()
             with zipfile.ZipFile(io.BytesIO(r.content)) as z:
                 raw = z.read(z.namelist()[0]).decode("utf-8", "ignore")
@@ -164,9 +173,11 @@ def fetch_fo_bhav(d):
             out["date"] = d
             return out
         except Exception as err:
-            if attempt == 2:
+            if attempt == 5:
                 print(f"  {d}: download failed ({err})")
-            time.sleep(1.5 * (attempt + 1))
+            else:
+                nse_warmup()
+            time.sleep(min(20, 2 * (attempt + 1)) + random.uniform(0, 1.5))
     return None
 
 
@@ -180,6 +191,17 @@ def pick_near_month(df):
 prev_day = prev_trading_day(test_day)
 print(f"Downloading NSE F&O file for {prev_day} (yesterday's baseline)...")
 yprev = fetch_fo_bhav(prev_day)
+if yprev is None:
+    # This single file is a hard dependency for the whole F&O section, so if
+    # NSE is still blocking us after fetch_fo_bhav's own retries, cool off
+    # for a while and give it one or two more full passes before giving up.
+    for cooldown in (30, 60):
+        print(f"  still blocked - cooling off {cooldown}s before trying again...")
+        time.sleep(cooldown)
+        nse_warmup()
+        yprev = fetch_fo_bhav(prev_day)
+        if yprev is not None:
+            break
 if yprev is None:
     print("Could not get yesterday's F&O data - cannot compute OI buildup.")
     sys.exit(1)

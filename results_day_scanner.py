@@ -21,6 +21,7 @@ Login: angel_config.py (same folder).
 import atexit
 import io
 import os
+import random
 import shutil
 import sys
 import tempfile
@@ -201,11 +202,14 @@ def fetch_bhav(d):
         return None
     url = ("https://nsearchives.nseindia.com/content/cm/"
            f"BhavCopy_NSE_CM_0_0_0_{d:%Y%m%d}_F_0000.csv.zip")
-    for attempt in range(3):
+    for attempt in range(6):
         try:
             r = nse.get(url, timeout=30)
             if r.status_code == 404:
                 return None                      # holiday / not published
+            if r.status_code in (401, 403):
+                nse_warmup()
+                raise RuntimeError(f"HTTP {r.status_code} (blocked, retrying)")
             r.raise_for_status()
             with zipfile.ZipFile(io.BytesIO(r.content)) as z:
                 raw = z.read(z.namelist()[0]).decode("utf-8", "ignore")
@@ -230,9 +234,11 @@ def fetch_bhav(d):
             time.sleep(0.2)
             return out
         except Exception as err:
-            if attempt == 2:
+            if attempt == 5:
                 print(f"  {d}: download failed ({err})")
-            time.sleep(1.5 * (attempt + 1))
+            else:
+                nse_warmup()
+            time.sleep(min(20, 2 * (attempt + 1)) + random.uniform(0, 1.5))
     return None
 
 
@@ -348,16 +354,18 @@ def parse_dt(text):
 
 
 def nse_json(url):
-    for _ in range(3):
+    for attempt in range(8):
         try:
             r = nse.get(url, timeout=30)
             if r.status_code in (401, 403):
                 nse_warmup()
+                time.sleep(min(25, 2 * (attempt + 1)) + random.uniform(0, 2))
                 continue
             data = r.json()
             return data if isinstance(data, list) else data.get("data", [])
         except Exception:
-            time.sleep(1.5)
+            nse_warmup()
+            time.sleep(min(25, 2 * (attempt + 1)) + random.uniform(0, 2))
     return None
 
 
